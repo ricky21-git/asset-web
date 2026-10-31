@@ -59,9 +59,9 @@ const signIn = () => {
     tokenClient.requestAccessToken({ prompt: '' });
 };
 
+// 只清掉這個分頁的 token，不呼叫 Google revoke：網頁與後端在同一個 Cloud 專案，
+// revoke 會連後端匯出用的授權一起撤銷，自動同步就會中斷
 const signOut = () => {
-    const token = savedToken();
-    if (token) google.accounts.oauth2.revoke(token, () => {});
     session.remove(TOKEN_KEY);
     data = null;
     showSignIn();
@@ -109,7 +109,11 @@ const render = () => {
     if (!data) return;
     $('maskBtn').textContent = masked ? '顯示金額' : '隱藏金額';
     const info = Object.fromEntries(data['更新資訊'].map((row) => [row['項目'], row['值']]));
-    $('status').textContent = info['最後匯出時間'] ? `資料更新於 ${info['最後匯出時間']}` : '';
+    // 後端每小時匯出一次，超過 2 小時沒更新代表後端沒開或匯出失敗
+    const exportedAt = info['最後匯出時間'] ? new Date(`${String(info['最後匯出時間']).replace(' ', 'T')}+08:00`) : null;
+    const stale = exportedAt && Date.now() - exportedAt > 2 * 3600000;
+    $('status').textContent = exportedAt ? `資料更新於 ${info['最後匯出時間']}${stale ? '（已超過 2 小時未同步，請檢查家中後端）' : ''}` : '';
+    $('status').classList.toggle('error', Boolean(stale));
     renderOverview();
     renderTrend();
     renderBanks();
