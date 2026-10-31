@@ -4,7 +4,7 @@
  */
 const { clientId, sheetId } = window.ASSET_WEB_CONFIG || {};
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
-const TABS = ['更新資訊', '每日資產', '銀行帳戶', '信用卡', '投資持股', '券商現金'];
+const TABS = ['更新資訊', '每日資產', '銀行帳戶', '信用卡', '投資持股', '券商現金', '同步紀錄'];
 const TOKEN_KEY = 'assetWebToken';
 const MASK_KEY = 'assetWebMask';
 
@@ -119,6 +119,7 @@ const render = () => {
     renderBanks();
     renderCards();
     renderInvest();
+    renderSync(exportedAt, stale);
 };
 
 const COMPONENTS = [
@@ -303,6 +304,47 @@ const renderInvest = () => {
             <td class="num">${masked ? MASK : fmt(row['現金'], row['幣別'] === 'USD' ? 2 : 0)}</td><td class="num">${money(row['台幣換算'])}</td></tr>`).join('')}</tbody>
     </table></div></div>` : '';
     $('investList').innerHTML = (section('TW', '台股') + section('US', '美股') + cashCard) || '<p class="muted">沒有投資資料。</p>';
+};
+
+/** 同步：最後一次寫入 Google 的時間、各銀行／券商最後同步時間、匯出紀錄 */
+const renderSync = (exportedAt, stale) => {
+    const sources = new Map();
+    [...data['銀行帳戶'], ...data['信用卡']].forEach((row) => {
+        const time = String(row['同步時間'] || '');
+        if (!sources.has(row['銀行']) || time > sources.get(row['銀行'])) sources.set(row['銀行'], time);
+    });
+    data['券商現金'].forEach((row) => {
+        const name = `${row['券商']}（${row['幣別']}）`;
+        sources.set(name, String(row['更新時間'] || ''));
+    });
+    const log = data['同步紀錄'];
+    const failures = log.filter((row) => row['結果'] !== '成功').length;
+    $('syncList').innerHTML = `
+        <div class="card">
+            <div class="muted">最後同步到 Google</div>
+            <div class="big">${exportedAt ? esc(data['更新資訊'].find((row) => row['項目'] === '最後匯出時間')['值']) : '—'}</div>
+            <div class="${stale ? 'error' : 'muted'}">${stale ? '⚠ 已超過 2 小時未同步，請檢查家中後端是否開著' : '✓ 後端每小時自動同步一次'}</div>
+        </div>
+        <div class="card">
+            <h2>各來源最後同步</h2>
+            <div class="table-wrap"><table>
+                <thead><tr><th>來源</th><th class="num">最後同步</th></tr></thead>
+                <tbody>${[...sources.entries()].map(([name, time]) => `<tr><td>${esc(name)}</td>
+                    <td class="num">${time ? esc(time) : '<span class="muted">尚未同步</span>'}</td></tr>`).join('')}</tbody>
+            </table></div>
+        </div>
+        <div class="card">
+            <h2>同步紀錄<span class="card-sub">最近 ${log.length} 次${failures ? `，失敗 ${failures} 次` : ''}</span></h2>
+            ${log.length ? `<div class="table-wrap"><table>
+                <thead><tr><th>時間</th><th>結果</th><th class="hide-sm">說明</th></tr></thead>
+                <tbody>${log.map((row) => {
+                    const ok = row['結果'] === '成功';
+                    return `<tr><td class="num" style="text-align:left">${esc(row['時間'])}</td>
+                        <td style="white-space:normal">${ok ? '✓ 成功' : `<span class="error">✕ 失敗</span><div class="muted">${esc(row['說明'])}</div>`}</td>
+                        <td class="hide-sm muted" style="white-space:normal">${ok ? esc(row['說明']) : ''}</td></tr>`;
+                }).join('')}</tbody>
+            </table></div>` : '<p class="muted">還沒有紀錄。</p>'}
+        </div>`;
 };
 
 // ── 提示框 ─────────────────────────────────────────
