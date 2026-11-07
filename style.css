@@ -98,6 +98,18 @@ main { max-width: 960px; margin: 0 auto; padding: 16px 16px calc(16px + env(safe
 .swatch { width: 10px; height: 10px; border-radius: 3px; }
 .legend-row .pct { color: var(--muted); font-size: 13px; min-width: 48px; text-align: right; }
 
+/* 貸款 */
+.progress { height: 8px; background: var(--grid); border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
+.progress span { display: block; height: 100%; background: var(--s1); border-radius: 4px; }
+.loan-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--grid); }
+.loan-row:first-of-type { border-top: 0; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; margin-top: 12px; }
+.facts div { display: flex; flex-direction: column; }
+.facts span:first-child { color: var(--muted); font-size: 12px; }
+.facts span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.alert { border-color: var(--up); }
+.alert h2 { color: var(--up); }
+
 .chart { position: relative; width: 100%; height: 260px; }
 .chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .axis text { fill: var(--muted); font-size: 11px; }
@@ -121,4 +133,7 @@ tfoot td { font-weight: 600; border-bottom: 0; }
     .hero-number { font-size: 28px; }
     .hide-sm { display: none; }
     th, td { padding: 7px 5px; }
+    .tabs { gap: 0; }
+    .tabs button { padding: 8px 9px; }
+    .facts span:last-child { white-space: normal; }
 }

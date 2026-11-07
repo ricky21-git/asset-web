@@ -4,7 +4,7 @@
  */
 const { clientId, sheetId } = window.ASSET_WEB_CONFIG || {};
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
-const TABS = ['更新資訊', '每日資產', '銀行帳戶', '信用卡', '投資持股', '券商現金', '同步紀錄'];
+const TABS = ['更新資訊', '每日資產', '銀行帳戶', '信用卡', '投資持股', '券商現金', '貸款', '還款提醒', '同步紀錄'];
 const TOKEN_KEY = 'assetWebToken';
 const MASK_KEY = 'assetWebMask';
 
@@ -85,16 +85,26 @@ const load = async () => {
     const token = savedToken();
     if (!token) { signIn(); return; }
     $('status').textContent = '讀取中…';
-    const params = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE' });
-    TABS.forEach((tab) => params.append('ranges', `'${tab}'`));
-    try {
-        const response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values:batchGet?${params}`, {
+    const get = async (path) => {
+        const response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}${path}`, {
             headers: { Authorization: `Bearer ${token}` },
         });
-        if (response.status === 401) { session.remove(TOKEN_KEY); signIn(); return; }
+        if (response.status === 401) return null;
         const body = await response.json();
         if (!response.ok) throw new Error(body.error?.message || response.status);
-        data = Object.fromEntries(TABS.map((tab, index) => [tab, toObjects(body.valueRanges[index]?.values)]));
+        return body;
+    };
+    try {
+        // 只讀試算表裡已存在的分頁：後端還沒更新、少了新分頁時，其他頁照常顯示
+        const meta = await get('?fields=sheets.properties.title');
+        if (!meta) { session.remove(TOKEN_KEY); signIn(); return; }
+        const titles = meta.sheets.map((sheet) => sheet.properties.title);
+        const present = TABS.filter((tab) => titles.includes(tab));
+        const params = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE' });
+        present.forEach((tab) => params.append('ranges', `'${tab}'`));
+        const body = await get(`/values:batchGet?${params}`);
+        if (!body) { session.remove(TOKEN_KEY); signIn(); return; }
+        data = Object.fromEntries(TABS.map((tab) => [tab, toObjects(body.valueRanges[present.indexOf(tab)]?.values)]));
         $('signIn').hidden = true;
         $('app').hidden = false;
         ['maskBtn', 'reloadBtn', 'signOutBtn'].forEach((id) => { $(id).hidden = false; });
@@ -119,6 +129,7 @@ const render = () => {
     renderBanks();
     renderCards();
     renderInvest();
+    renderLoans();
     renderSync(exportedAt, stale);
 };
 
@@ -307,6 +318,70 @@ const renderInvest = () => {
 };
 
 /** 同步：最後一次寫入 Google 的時間、各銀行／券商最後同步時間、匯出紀錄 */
+// ── 貸款 ───────────────────────────────────────────
+// 試算表裡的日期是 YYYY-MM-DD，以本地日期計算還有幾天
+const daysUntil = (value) => {
+    const [y, m, d] = String(value).split('-').map(Number);
+    if (!y) return null;
+    const today = new Date();
+    return Math.round((new Date(y, m - 1, d) - new Date(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
+};
+const dueText = (value) => {
+    const days = daysUntil(value);
+    if (days === null) return '—';
+    return `${esc(value)}　${days === 0 ? '今天' : days > 0 ? `${days} 天後` : `${-days} 天前`}`;
+};
+const loanTitle = (row) => `${esc(row['銀行'])}${row['名稱'] ? `　<span class="muted">${esc(row['名稱'])}</span>` : ''}`;
+
+const renderLoans = () => {
+    const loans = data['貸款'];
+    const active = loans.filter((row) => row['狀態'] !== '已結清');
+    const alerts = data['還款提醒'];
+
+    $('repayAlerts').innerHTML = alerts.length ? `<div class="card alert">
+        <h2>⚠ 扣款帳戶餘額不足</h2>
+        ${alerts.map((row) => `<div class="loan-row">
+            <span>${esc(row['銀行'])} <span class="muted">${esc(row['扣款帳號'])}</span></span>
+            <span class="num error">差 ${money(row['不足金額'])}</span>
+            <span class="muted">${dueText(row['扣款日'])}扣款　${esc(row['貸款'])}</span>
+            <span class="num muted">應扣 ${money(row['應扣金額'])} / 餘額 ${money(row['帳戶餘額'])}</span>
+        </div>`).join('')}</div>` : '';
+
+    $('loanOverview').innerHTML = active.length ? `<div class="card">
+        <div class="card-head"><h2>剩餘貸款<span class="card-sub">${active.length} 筆　每月約繳 ${money(sum(active, '月付金'))}</span></h2></div>
+        <div class="big">${money(sum(active, '剩餘本金'))}</div>
+        ${active.map((row) => `<div class="loan-row">
+            <span>${loanTitle(row)}</span><span class="num">${money(row['剩餘本金'])}</span>
+            <span class="muted">下次扣款 ${dueText(row['下次扣款日'])}</span><span class="num muted">${money(row['月付金'])}/月</span>
+        </div>`).join('')}</div>` : '';
+
+    if (!loans.length) { $('loansList').innerHTML = '<p class="muted">沒有貸款資料。</p>'; return; }
+    $('loansList').innerHTML = `<div class="card">
+            <div class="muted">剩餘本金合計</div>
+            <div class="big">${money(sum(active, '剩餘本金'))}</div>
+            <div class="muted">進行中 ${active.length} 筆　每月約繳 ${money(sum(active, '月付金'))}</div>
+        </div>`
+        + [...active, ...loans.filter((row) => row['狀態'] === '已結清')].map((row) => {
+            const done = row['狀態'] === '已結清';
+            const progress = Math.min(Math.max(Number(row['還款進度(%)']) || 0, 0), 100);
+            return `<div class="card">
+                <div class="card-head"><h2>${loanTitle(row)}${done ? '<span class="card-sub">已結清</span>' : ''}</h2>
+                    <span class="num big">${money(row['剩餘本金'])}</span></div>
+                <div class="progress" role="progressbar" aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100"><span style="width:${progress}%"></span></div>
+                <div class="muted">已還 ${progress.toFixed(1)}%（${money(row['已還本金'])} / ${money(row['貸款金額'])}，${esc(row['已還本金來源'])}）</div>
+                <div class="facts">
+                    <div><span>月付金</span><span>${money(row['月付金'])}</span></div>
+                    <div><span>期數</span><span>${row['已繳期數']} / ${row['總期數']} 期（剩 ${row['剩餘期數']} 期）</span></div>
+                    <div><span>下次扣款</span><span>${done ? '—' : dueText(row['下次扣款日'])}</span></div>
+                    <div><span>到期日</span><span>${esc(row['到期日']) || '—'}</span></div>
+                    <div><span>年利率</span><span>${Number(row['年利率(%)'] || 0).toFixed(2)}%</span></div>
+                    <div><span>攤還方式</span><span>${esc(row['攤還方式'])}</span></div>
+                    <div><span>預估剩餘利息</span><span>${money(row['剩餘利息'])}</span></div>
+                </div>
+            </div>`;
+        }).join('');
+};
+
 const renderSync = (exportedAt, stale) => {
     const sources = new Map();
     [...data['銀行帳戶'], ...data['信用卡']].forEach((row) => {
