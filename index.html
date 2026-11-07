@@ -11,9 +11,14 @@
     <meta name="apple-mobile-web-app-title" content="資產總覽">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <meta name="theme-color" content="#fcfcfb" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#1a1a19" media="(prefers-color-scheme: dark)">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#0b0f17">
+    <!-- 展示字體 Clash Display（Fontshare）＋ 內文 Inter；中文沿用系統黑體 -->
+    <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=clash-display@400,500,600&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
     <link rel="stylesheet" href="style.css">
     <script src="config.js"></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -38,7 +43,7 @@
         <section id="app" hidden>
             <nav class="tabs" role="tablist">
                 <button role="tab" data-tab="overview" aria-selected="true">總覽</button>
-                <button role="tab" data-tab="trend">趨勢</button>
+                <button role="tab" data-tab="trend">每日</button>
                 <button role="tab" data-tab="banks">銀行</button>
                 <button role="tab" data-tab="cards">信用卡</button>
                 <button role="tab" data-tab="invest">投資</button>
@@ -48,36 +53,40 @@
             <p id="status" class="muted"></p>
 
             <div data-panel="overview">
-                <div class="hero">
-                    <div class="muted">總資產</div>
+                <!-- 裸版主數字：不放卡片，直接與背景融合 -->
+                <div class="hero reveal">
+                    <div class="label">總資產 Net Worth</div>
                     <div id="heroTotal" class="hero-number money"></div>
                     <div id="heroDelta" class="delta"></div>
                 </div>
                 <div id="repayAlerts"></div>
-                <div class="card">
-                    <h2>資產組成</h2>
-                    <div id="composition"></div>
+
+                <!-- 不對稱主格線：趨勢 65% ／ 配置 35% -->
+                <div class="bento">
+                    <section class="card reveal">
+                        <div class="card-head">
+                            <h2>總資產走勢</h2>
+                            <div class="seg" id="rangeSeg">
+                                <button data-days="30" aria-pressed="true">30 天</button>
+                                <button data-days="90">90 天</button>
+                                <button data-days="365">1 年</button>
+                                <button data-days="0">全部</button>
+                            </div>
+                        </div>
+                        <div id="trendChart" class="chart"></div>
+                    </section>
+                    <section class="card reveal">
+                        <h2>資產配置</h2>
+                        <div id="composition" class="alloc"></div>
+                    </section>
                 </div>
-                <div class="card">
-                    <h2>信用卡已消費</h2>
-                    <div id="cardUsedTotal" class="big money"></div>
-                </div>
+
+                <!-- 裸版數據列：只用細線分隔 -->
+                <div id="statStrip" class="strip reveal"></div>
                 <div id="loanOverview"></div>
             </div>
 
             <div data-panel="trend" hidden>
-                <div class="card">
-                    <div class="card-head">
-                        <h2>總資產走勢</h2>
-                        <div class="seg" id="rangeSeg">
-                            <button data-days="30" aria-pressed="true">30 天</button>
-                            <button data-days="90">90 天</button>
-                            <button data-days="365">1 年</button>
-                            <button data-days="0">全部</button>
-                        </div>
-                    </div>
-                    <div id="trendChart" class="chart"></div>
-                </div>
                 <div class="card">
                     <h2>每日明細</h2>
                     <div id="trendTable" class="table-wrap"></div>
@@ -92,7 +101,7 @@
         </section>
     </main>
 
-    <div id="tooltip" class="tooltip" hidden></div>
+    <div id="tooltip" class="tooltip" role="status" aria-live="polite"></div>
     <script src="app.js"></script>
 </body>
 </html>

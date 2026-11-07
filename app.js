@@ -131,6 +131,18 @@ const render = () => {
     renderInvest();
     renderLoans();
     renderSync(exportedAt, stale);
+    stagger();
+};
+
+/** 每個分頁裡的區塊依出現順序編號，CSS 以 --i 算 animation-delay 做交錯進場 */
+const stagger = () => {
+    document.querySelectorAll('[data-panel]').forEach((panel) => {
+        const blocks = [...panel.querySelectorAll('.reveal, .card')].filter((el) => !el.parentElement.closest('.card'));
+        blocks.forEach((el, index) => {
+            el.classList.add('reveal');
+            el.style.setProperty('--i', Math.min(index, 10));
+        });
+    });
 };
 
 const COMPONENTS = [
@@ -145,39 +157,90 @@ const COMPONENTS = [
 const renderOverview = () => {
     const days = data['每日資產'];
     const latest = days[days.length - 1];
-    if (!latest) { $('heroTotal').textContent = '尚無資料'; return; }
+    if (!latest) { $('heroTotal').textContent = '尚無資料'; $('composition').innerHTML = ''; $('statStrip').innerHTML = ''; return; }
     const previous = days[days.length - 2];
     const total = Number(latest['總資產']) || 0;
-    $('heroTotal').textContent = masked ? MASK : `NT$ ${fmt(Math.round(total))}`;
+    $('heroTotal').innerHTML = `<span class="unit">NT$</span>${masked ? MASK : fmt(Math.round(total))}`;
     if (previous) {
-        const diff = total - (Number(previous['總資產']) || 0);
-        $('heroDelta').className = `delta ${deltaClass(diff)}`;
-        $('heroDelta').innerHTML = `${masked ? '' : `${arrow(diff)}${signed(diff)}　`}<span class="muted">較 ${esc(previous['日期'])}</span>`;
+        const before = Number(previous['總資產']) || 0;
+        const diff = total - before;
+        const rate = before ? `${diff >= 0 ? '+' : '−'}${Math.abs(diff / before * 100).toFixed(2)}%` : '';
+        $('heroDelta').innerHTML = `${masked ? '' : `<span class="pill ${deltaClass(diff)}">${arrow(diff)}${signed(diff)}</span>`}
+            <span class="${deltaClass(diff)}">${rate}</span><span class="muted">較 ${esc(previous['日期'])}</span>`;
     } else {
-        $('heroDelta').textContent = '';
+        $('heroDelta').innerHTML = '';
     }
-
-    const parts = COMPONENTS.map(([key, label, color]) => ({ label, color, value: Number(latest[key]) || 0 })).filter((part) => part.value > 0);
-    const partsTotal = parts.reduce((acc, part) => acc + part.value, 0) || 1;
-    $('composition').innerHTML = `
-        <div class="stack">${parts.map((part) => `<span data-tip="${esc(part.label)}　${(part.value / partsTotal * 100).toFixed(1)}%"
-            style="flex:${part.value};background:var(--${part.color})"></span>`).join('')}</div>
-        <div class="legend">${parts.map((part) => `
-            <div class="legend-row">
-                <span class="swatch" style="background:var(--${part.color})"></span>
-                <span>${esc(part.label)}</span>
-                <span class="num">${money(part.value)}</span>
-                <span class="pct">${(part.value / partsTotal * 100).toFixed(1)}%</span>
-            </div>`).join('')}</div>`;
-
-    $('cardUsedTotal').textContent = money(sum(data['信用卡'], '已使用'));
+    renderAllocation(latest);
+    renderStrip();
 };
 
-const renderTrend = () => {
+/** 資產配置：環圈（區段間留細縫）＋圖例細進度條；滑過區段時中心顯示該類別 */
+const renderAllocation = (latest) => {
+    const parts = COMPONENTS.map(([key, label, color]) => ({ label, color, value: Number(latest[key]) || 0 })).filter((part) => part.value > 0);
+    if (!parts.length) { $('composition').innerHTML = '<p class="muted">沒有資產資料。</p>'; return; }
+    const partsTotal = parts.reduce((acc, part) => acc + part.value, 0);
+    const share = (part) => part.value / partsTotal * 100;
+    const r = 74;
+    const circumference = 2 * Math.PI * r;
+    const gap = parts.length > 1 ? 4 : 0;
+    let offset = 0;
+    const arcs = parts.map((part, index) => {
+        const length = part.value / partsTotal * circumference;
+        const arc = `<circle class="seg-arc" cx="84" cy="84" r="${r}" stroke="var(--${part.color})"
+            stroke-dasharray="${Math.max(length - gap, 0.5).toFixed(2)} ${circumference.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"
+            style="--i:${index}" data-label="${esc(part.label)}" data-pct="${share(part).toFixed(1)}"></circle>`;
+        offset += length;
+        return arc;
+    }).join('');
+    const top = parts.reduce((a, b) => (b.value > a.value ? b : a));
+    const center = (label, pct) => `<div class="value">${pct}<span class="muted">%</span></div><div class="muted">${esc(label)}</div>`;
+
+    $('composition').innerHTML = `
+        <div class="donut">
+            <svg viewBox="0 0 168 168" role="img" aria-label="資產配置環圈圖">${arcs}</svg>
+            <div class="donut-center">${center(top.label, share(top).toFixed(1))}</div>
+        </div>
+        <div class="legend">${parts.map((part, index) => `
+            <div class="legend-row">
+                <span class="name"><span class="swatch" style="background:var(--${part.color})"></span>${esc(part.label)}</span>
+                <span class="num amount">${money(part.value)}</span>
+                <span class="pct">${share(part).toFixed(1)}%</span>
+                <span class="bar"><span style="--i:${index};width:${share(part)}%;background:var(--${part.color})"></span></span>
+            </div>`).join('')}</div>`;
+
+    const centerEl = $('composition').querySelector('.donut-center');
+    const svg = $('composition').querySelector('svg');
+    svg.addEventListener('pointerover', (event) => {
+        const arc = event.target.closest('.seg-arc');
+        if (arc) centerEl.innerHTML = center(arc.dataset.label, arc.dataset.pct);
+    });
+    svg.addEventListener('pointerleave', () => { centerEl.innerHTML = center(top.label, share(top).toFixed(1)); });
+};
+
+/** 總覽下方的裸版數據列：信用卡、投資損益、貸款 */
+const renderStrip = () => {
+    const pnl = sum(data['投資持股'], '損益(台幣)');
+    const active = data['貸款'].filter((row) => row['狀態'] !== '已結清');
+    const items = [
+        { label: '信用卡已消費', value: money(sum(data['信用卡'], '已使用')), sub: `${data['信用卡'].length} 張卡` },
+    ];
+    if (data['投資持股'].length) {
+        items.push({ label: '投資未實現損益', value: masked ? MASK : signed(Math.round(pnl)), cls: masked ? '' : deltaClass(pnl), sub: `${data['投資持股'].length} 筆持股` });
+    }
+    if (active.length) {
+        items.push({ label: '剩餘貸款', value: money(sum(active, '剩餘本金')), sub: `每月約繳 ${money(sum(active, '月付金'))}` });
+    }
+    $('statStrip').innerHTML = items.map((item) => `<div>
+        <div class="label">${item.label}</div>
+        <div class="value ${item.cls || ''}">${item.value}</div>
+        <div class="sub">${item.sub}</div></div>`).join('');
+};
+
+const renderTrend = (animate = true) => {
     const all = data['每日資產'];
     const cutoff = trendDays ? new Date(Date.now() - trendDays * 86400000).toISOString().slice(0, 10) : '';
     const rows = all.filter((row) => String(row['日期']) >= cutoff);
-    drawLineChart($('trendChart'), rows.map((row) => ({ label: String(row['日期']), value: Number(row['總資產']) || 0 })));
+    drawLineChart($('trendChart'), rows.map((row) => ({ label: String(row['日期']), value: Number(row['總資產']) || 0 })), animate);
 
     const tableRows = [...rows].reverse();
     $('trendTable').innerHTML = `<table>
@@ -194,55 +257,74 @@ const renderTrend = () => {
         }).join('')}</tbody></table>`;
 };
 
-/** 單一序列折線圖：2px 線、淡格線、十字準線＋提示框 */
-const drawLineChart = (container, points) => {
+/** 單一序列折線圖：1.5px 細線＋極淡面積漸層、淡格線、十字準線＋玻璃提示框 */
+const drawLineChart = (container, points, animate = true) => {
+    container.classList.remove('is-hover');
     if (points.length < 2) { container.innerHTML = '<p class="muted">資料不足，至少要兩天的紀錄。</p>'; return; }
     const width = container.clientWidth || 600;
-    const height = container.clientHeight || 260;
-    const pad = { top: 10, right: 12, bottom: 24, left: masked ? 12 : 56 };
+    const height = container.clientHeight || 300;
+    const pad = { top: 12, right: 8, bottom: 26, left: masked ? 8 : 52 };
     const values = points.map((point) => point.value);
     let min = Math.min(...values);
     let max = Math.max(...values);
     const span = max - min || max * 0.01 || 1;
-    min -= span * 0.1;
-    max += span * 0.1;
+    min -= span * 0.12;
+    max += span * 0.12;
     const x = (index) => pad.left + (index / (points.length - 1)) * (width - pad.left - pad.right);
     const y = (value) => pad.top + (1 - (value - min) / (max - min)) * (height - pad.top - pad.bottom);
     const ticks = [0, 1, 2, 3].map((step) => min + (max - min) * step / 3);
     const compact = (value) => (value >= 1e6 ? `${(value / 1e6).toFixed(value >= 1e7 ? 0 : 1)}M` : fmt(value));
     const labelIdx = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
     const path = points.map((point, index) => `${index ? 'L' : 'M'}${x(index).toFixed(1)},${y(point.value).toFixed(1)}`).join('');
+    const baseY = height - pad.bottom;
+    const area = `${path}L${x(points.length - 1).toFixed(1)},${baseY}L${x(0).toFixed(1)},${baseY}Z`;
 
     container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="總資產走勢折線圖">
+        <defs>
+            <linearGradient id="trendFill" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stop-color="var(--accent)" stop-opacity="0.16"></stop>
+                <stop offset="1" stop-color="var(--accent)" stop-opacity="0"></stop>
+            </linearGradient>
+        </defs>
         <g class="axis">${ticks.map((tick) => `
             <line class="gridline" x1="${pad.left}" x2="${width - pad.right}" y1="${y(tick)}" y2="${y(tick)}"></line>
-            ${masked ? '' : `<text x="${pad.left - 6}" y="${y(tick) + 4}" text-anchor="end">${compact(tick)}</text>`}`).join('')}
+            ${masked ? '' : `<text x="${pad.left - 10}" y="${y(tick) + 3.5}" text-anchor="end">${compact(tick)}</text>`}`).join('')}
             ${labelIdx.map((index) => `<text x="${x(index)}" y="${height - 6}"
                 text-anchor="${index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}">${esc(points[index].label.slice(5))}</text>`).join('')}
         </g>
-        <path d="${path}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></path>
-        <line class="cross" x1="0" x2="0" y1="${pad.top}" y2="${height - pad.bottom}" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"></line>
-        <circle class="dot" r="4.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2" visibility="hidden"></circle>
+        <path class="area" d="${area}" fill="url(#trendFill)"></path>
+        <path class="line" d="${path}" pathLength="1"></path>
+        <line class="cross" x1="0" x2="0" y1="${pad.top}" y2="${baseY}"></line>
+        <circle class="halo" r="11"></circle>
+        <circle class="dot" r="4"></circle>
         <rect x="${pad.left}" y="0" width="${width - pad.left - pad.right}" height="${height}" fill="transparent"></rect>
     </svg>`;
 
     const svg = container.querySelector('svg');
+    // 視窗縮放重畫時不重播描線動畫
+    if (!animate) svg.querySelectorAll('.line, .area').forEach((el) => { el.style.animation = 'none'; el.style.strokeDashoffset = '0'; el.style.opacity = '1'; });
     const cross = svg.querySelector('.cross');
     const dot = svg.querySelector('.dot');
-    const hide = () => { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); hideTip(); };
-    svg.addEventListener('pointerleave', hide);
+    const halo = svg.querySelector('.halo');
+    let lastIndex = -1;
+    svg.addEventListener('pointerleave', () => { container.classList.remove('is-hover'); lastIndex = -1; hideTip(); });
     svg.addEventListener('pointermove', (event) => {
         const rect = svg.getBoundingClientRect();
         const localX = (event.clientX - rect.left) * (width / rect.width);
         const ratio = (localX - pad.left) / (width - pad.left - pad.right);
         const index = Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1))));
+        if (index === lastIndex) return;
+        lastIndex = index;
         const point = points[index];
-        cross.setAttribute('x1', x(index)); cross.setAttribute('x2', x(index)); cross.setAttribute('visibility', 'visible');
-        dot.setAttribute('cx', x(index)); dot.setAttribute('cy', y(point.value)); dot.setAttribute('visibility', 'visible');
+        container.classList.add('is-hover');
+        cross.setAttribute('x1', x(index)); cross.setAttribute('x2', x(index));
+        [dot, halo].forEach((circle) => { circle.setAttribute('cx', x(index)); circle.setAttribute('cy', y(point.value)); });
+        // 提示框錨定在資料點上（不跟著滑鼠抖動），點與點之間平滑滑動
+        const anchor = { clientX: rect.left + x(index) * (rect.width / width), clientY: rect.top + y(point.value) * (rect.height / height) };
         const prior = points[index - 1];
         const diff = prior ? point.value - prior.value : 0;
-        showTip(event, `<div class="muted">${esc(point.label)}</div><div><b>${money(point.value)}</b></div>
-            ${prior && !masked ? `<div class="${deltaClass(diff)}">${arrow(diff)}${signed(diff)}</div>` : ''}`);
+        showTip(anchor, `<div class="tip-label">${esc(point.label)}</div><div class="tip-value">${masked ? MASK : `NT$ ${fmt(Math.round(point.value))}`}</div>
+            ${prior && !masked ? `<div class="tip-delta ${deltaClass(diff)}">${arrow(diff)}${signed(diff)}</div>` : ''}`);
     });
 };
 
@@ -371,8 +453,7 @@ const renderLoans = () => {
         </div>`).join('')}</div>` : '';
 
     $('loanOverview').innerHTML = active.length ? `<div class="card">
-        <div class="card-head"><h2>剩餘貸款<span class="card-sub">${active.length} 筆　每月約繳 ${money(sum(active, '月付金'))}</span></h2></div>
-        <div class="big">${money(sum(active, '剩餘本金'))}</div>
+        <div class="card-head"><h2>貸款<span class="card-sub">${active.length} 筆進行中</span></h2></div>
         ${active.map((row) => `<div class="loan-row">
             <span>${loanTitle(row)}</span><span class="num">${money(row['剩餘本金'])}</span>
             <span class="muted">下次扣款 ${dueText(row['下次扣款日'])}</span><span class="num muted">${money(row['月付金'])}/月</span>
@@ -447,17 +528,23 @@ const renderSync = (exportedAt, stale) => {
 };
 
 // ── 提示框 ─────────────────────────────────────────
+// 不用 hidden（display:none 會吃掉過場），改切 .is-visible：淡入＋由 0.94 放大到 1
 const showTip = (event, html) => {
     const tip = $('tooltip');
+    const wasVisible = tip.classList.contains('is-visible');
     tip.innerHTML = html;
-    tip.hidden = false;
     const { offsetWidth: w, offsetHeight: h } = tip;
-    const left = Math.min(event.clientX + 12, window.innerWidth - w - 8);
-    const top = event.clientY - h - 12 < 8 ? event.clientY + 16 : event.clientY - h - 12;
-    tip.style.left = `${Math.max(8, left)}px`;
+    const below = event.clientY - h - 14 < 8;
+    const left = Math.max(8, Math.min(event.clientX + 14, window.innerWidth - w - 8));
+    const top = below ? event.clientY + 16 : event.clientY - h - 14;
+    tip.style.setProperty('--origin', below ? 'top left' : 'bottom left');
+    // 第一次出現直接定位，之後在點與點之間平滑滑動
+    tip.style.transition = wasVisible ? 'opacity .22s ease, transform .32s var(--ease-out), left .28s var(--ease-out), top .28s var(--ease-out)' : '';
+    tip.style.left = `${left}px`;
     tip.style.top = `${top}px`;
+    tip.classList.add('is-visible');
 };
-const hideTip = () => { $('tooltip').hidden = true; };
+const hideTip = () => { $('tooltip').classList.remove('is-visible'); };
 
 document.addEventListener('pointerover', (event) => {
     const target = event.target.closest('[data-tip]');
@@ -471,7 +558,7 @@ document.addEventListener('pointerout', (event) => {
 document.querySelectorAll('.tabs button').forEach((button) => button.addEventListener('click', () => {
     document.querySelectorAll('.tabs button').forEach((other) => other.setAttribute('aria-selected', String(other === button)));
     document.querySelectorAll('[data-panel]').forEach((panel) => { panel.hidden = panel.dataset.panel !== button.dataset.tab; });
-    if (button.dataset.tab === 'trend') renderTrend(); // 隱藏時量不到寬度，切過來再畫一次
+    if (button.dataset.tab === 'overview') renderTrend(); // 隱藏時量不到寬度，切回總覽再畫一次
 }));
 $('rangeSeg').addEventListener('click', (event) => {
     const button = event.target.closest('button');
@@ -489,7 +576,7 @@ $('reloadBtn').addEventListener('click', load);
 $('signInBtn').addEventListener('click', signIn);
 $('signOutBtn').addEventListener('click', signOut);
 let resizeTimer;
-window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => data && renderTrend(), 150); });
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => data && renderTrend(false), 150); });
 
 // 這個分頁裡還有有效 token 就直接讀，不必重新登入
 if (savedToken()) load(); else showSignIn();
