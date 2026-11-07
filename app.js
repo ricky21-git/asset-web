@@ -291,22 +291,46 @@ const renderInvest = () => {
         if (!rows.length) return '';
         const digits = market === 'US' ? 2 : 0;
         const pnl = sum(rows, '損益(台幣)');
+        const total = sum(rows, '市值(台幣)');
+        // 較前一日增減（台幣）：美股用市值(台幣)/市值 換回匯率
+        const dayChange = (row) => (row['昨收'] ? (row['現價'] - row['昨收']) * row['股數'] * (row['市值'] ? row['市值(台幣)'] / row['市值'] : 1) : 0);
+        const positionRow = (row, showBroker) => {
+            const change = row['昨收'] ? row['現價'] - row['昨收'] : 0;
+            const pct = row['昨收'] ? change / row['昨收'] * 100 : 0;
+            return `<tr>
+                <td><b>${esc(row['代號'])}</b><div class="muted name">${esc(row['名稱'])}${showBroker ? `　${esc(row['券商'] || '未填券商')}` : ''}</div></td>
+                <td class="num hide-sm">${fmt(row['現價'], 2)}</td>
+                <td class="num ${deltaClass(change)}">${row['昨收'] ? `${arrow(change)}${Math.abs(pct).toFixed(2)}%` : ''}</td>
+                <td class="num hide-sm">${masked ? MASK : fmt(row['股數'], digits)}</td>
+                <td class="num">${money(row['市值(台幣)'])}</td>
+                <td class="num ${masked ? '' : deltaClass(row['損益(台幣)'])}">${masked ? MASK : signed(row['損益(台幣)'])}</td></tr>`;
+        };
+        let body;
+        if (market === 'US') {
+            // 美股依券商分組（與 App 相同），組別依小計市值由大到小
+            const groups = new Map();
+            rows.forEach((row) => {
+                const broker = row['券商'] || '未填券商';
+                if (!groups.has(broker)) groups.set(broker, []);
+                groups.get(broker).push(row);
+            });
+            body = [...groups.entries()]
+                .map(([broker, items]) => ({ broker, items, value: sum(items, '市值(台幣)'), change: items.reduce((acc, row) => acc + dayChange(row), 0) }))
+                .sort((a, b) => b.value - a.value)
+                .map((group) => `<tr class="group-row"><td colspan="6"><div class="group-head">
+                    <span><b>${esc(group.broker)}</b>　<span class="muted">${group.items.length} 檔・佔 ${total > 0 ? (group.value / total * 100).toFixed(1) : '0.0'}%</span></span>
+                    <span class="num"><div>${money(group.value)}</div>${masked ? '' : `<div class="small"><span class="muted">較前一日</span> <span class="${deltaClass(group.change)}">${signed(Math.round(group.change))}</span></div>`}</span>
+                </div></td></tr>${group.items.map((row) => positionRow(row, false)).join('')}`).join('');
+        } else {
+            // 同代號分屬不同券商時標出券商名稱
+            body = rows.map((row) => positionRow(row, rows.some((other) => other !== row && other['代號'] === row['代號']))).join('');
+        }
         return `<div class="card">
-            <div class="card-head"><h2>${title}<span class="card-sub">${rows.length} 檔</span></h2>
-                <span class="num">${money(sum(rows, '市值(台幣)'))}　<span class="${masked ? '' : deltaClass(pnl)}">${masked ? '' : signed(pnl)}</span></span></div>
+            <div class="card-head"><h2>${title}<span class="card-sub">${new Set(rows.map((row) => row['代號'])).size} 檔</span></h2>
+                <span class="num">${money(total)}　<span class="${masked ? '' : deltaClass(pnl)}">${masked ? '' : signed(pnl)}</span></span></div>
             <div class="table-wrap"><table>
                 <thead><tr><th>代號</th><th class="num hide-sm">現價</th><th class="num">漲跌</th><th class="num hide-sm">股數</th><th class="num">市值(台幣)</th><th class="num">損益</th></tr></thead>
-                <tbody>${rows.map((row) => {
-                    const change = row['昨收'] ? row['現價'] - row['昨收'] : 0;
-                    const pct = row['昨收'] ? change / row['昨收'] * 100 : 0;
-                    return `<tr>
-                        <td><b>${esc(row['代號'])}</b><div class="muted name">${esc(row['名稱'])}</div></td>
-                        <td class="num hide-sm">${fmt(row['現價'], 2)}</td>
-                        <td class="num ${deltaClass(change)}">${row['昨收'] ? `${arrow(change)}${Math.abs(pct).toFixed(2)}%` : ''}</td>
-                        <td class="num hide-sm">${masked ? MASK : fmt(row['股數'], digits)}</td>
-                        <td class="num">${money(row['市值(台幣)'])}</td>
-                        <td class="num ${masked ? '' : deltaClass(row['損益(台幣)'])}">${masked ? MASK : signed(row['損益(台幣)'])}</td></tr>`;
-                }).join('')}</tbody>
+                <tbody>${body}</tbody>
             </table></div></div>`;
     };
     const cashCard = cash.length ? `<div class="card"><h2>券商現金</h2><div class="table-wrap"><table>
@@ -317,7 +341,6 @@ const renderInvest = () => {
     $('investList').innerHTML = (section('TW', '台股') + section('US', '美股') + cashCard) || '<p class="muted">沒有投資資料。</p>';
 };
 
-/** 同步：最後一次寫入 Google 的時間、各銀行／券商最後同步時間、匯出紀錄 */
 // ── 貸款 ───────────────────────────────────────────
 // 試算表裡的日期是 YYYY-MM-DD，以本地日期計算還有幾天
 const daysUntil = (value) => {
@@ -382,6 +405,7 @@ const renderLoans = () => {
         }).join('');
 };
 
+/** 同步：最後一次寫入 Google 的時間、各銀行／券商最後同步時間、匯出紀錄 */
 const renderSync = (exportedAt, stale) => {
     const sources = new Map();
     [...data['銀行帳戶'], ...data['信用卡']].forEach((row) => {

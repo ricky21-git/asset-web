@@ -98,6 +98,11 @@ main { max-width: 960px; margin: 0 auto; padding: 16px 16px calc(16px + env(safe
 .swatch { width: 10px; height: 10px; border-radius: 3px; }
 .legend-row .pct { color: var(--muted); font-size: 13px; min-width: 48px; text-align: right; }
 
+/* 美股券商分組列 */
+.group-row td { background: var(--bg); padding-top: 8px; padding-bottom: 8px; }
+.group-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.group-head .small { font-size: 12px; }
+
 /* 貸款 */
 .progress { height: 8px; background: var(--grid); border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
 .progress span { display: block; height: 100%; background: var(--s1); border-radius: 4px; }
