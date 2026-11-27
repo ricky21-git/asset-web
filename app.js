@@ -328,41 +328,151 @@ const drawLineChart = (container, points, animate = true) => {
     });
 };
 
+const isTwdAccount = (row) => !row['幣別'] || row['幣別'] === 'TWD';
+const twdAmount = (row) => Number(row['台幣換算']) || 0;
+// 銀行內帳戶排序：台幣優先於外幣，同組內依金額（台幣換算）由大到小
+const compareBankAccounts = (a, b) => ((isTwdAccount(a) ? 0 : 1) - (isTwdAccount(b) ? 0 : 1))
+    || (twdAmount(b) - twdAmount(a));
+
 const renderBanks = () => {
+    const allRows = data['銀行帳戶'];
     const groups = new Map();
-    data['銀行帳戶'].forEach((row) => {
+    allRows.forEach((row) => {
         if (!groups.has(row['銀行'])) groups.set(row['銀行'], []);
         groups.get(row['銀行']).push(row);
     });
     if (!groups.size) { $('banksList').innerHTML = '<p class="muted">沒有銀行帳戶資料。</p>'; return; }
-    const grandTotal = sum(data['銀行帳戶'], '台幣換算');
-    $('banksList').innerHTML = `<div class="card"><div class="muted">銀行存款合計（台幣）</div><div class="big">${money(grandTotal)}</div></div>`
-        + [...groups.entries()].map(([bank, rows]) => `
-        <div class="card">
-            <div class="card-head"><h2>${esc(bank)}<span class="card-sub">${esc(rows[0]['同步時間'] ? `同步 ${String(rows[0]['同步時間']).slice(0, 16).replace('T', ' ')}` : '')}</span></h2>
-                <span class="num">${money(sum(rows, '台幣換算'))}</span></div>
-            <div class="table-wrap"><table>
-                <thead><tr><th>帳戶</th><th class="hide-sm">帳號</th><th>幣別</th><th class="num">餘額</th><th class="num hide-sm">台幣換算</th></tr></thead>
-                <tbody>${rows.map((row) => `<tr>
-                    <td>${esc(row['帳戶名稱'] || row['類型'])}</td><td class="hide-sm">${esc(row['帳號'])}</td><td>${esc(row['幣別'])}</td>
-                    <td class="num">${masked ? MASK : fmt(row['餘額'], row['幣別'] === 'TWD' ? 0 : 2)}</td>
-                    <td class="num hide-sm">${money(row['台幣換算'])}</td></tr>`).join('')}</tbody>
+    // 銀行排序：有台幣存款優先，依台幣總額由大到小；無台幣時依銀行總存款（台幣換算）由大到小
+    const sortedBanks = [...groups.entries()]
+        .map(([bank, rows]) => {
+            const sortedRows = [...rows].sort(compareBankAccounts);
+            const twdTotal = sum(sortedRows.filter(isTwdAccount), '台幣換算');
+            const total = sum(sortedRows, '台幣換算');
+            const fxTotal = Math.max(0, total - twdTotal);
+            return { bank, rows: sortedRows, twdTotal, fxTotal, total };
+        })
+        .sort((a, b) => ((b.twdTotal > 0 ? 1 : 0) - (a.twdTotal > 0 ? 1 : 0))
+            || (b.twdTotal - a.twdTotal)
+            || (b.total - a.total));
+    const grandTotal = sum(allRows, '台幣換算');
+    const grandTwd = sum(allRows.filter(isTwdAccount), '台幣換算');
+    const grandFx = Math.max(0, grandTotal - grandTwd);
+    const twdPct = grandTotal > 0 ? (grandTwd / grandTotal * 100) : 0;
+    const fxPct = grandTotal > 0 ? (grandFx / grandTotal * 100) : 0;
+
+    const summaryHtml = `
+        <div class="card bank-summary">
+            <div class="bank-summary-top">
+                <div class="label">銀行存款合計（台幣）</div>
+                <span class="chip">${sortedBanks.length} 家銀行 · ${allRows.length} 個帳戶</span>
+            </div>
+            <div class="sub-hero"><span class="unit">NT$</span>${money(grandTotal)}</div>
+            <div class="split-bar" aria-hidden="true">
+                ${twdPct > 0 ? `<span class="seg-twd" style="width:${twdPct.toFixed(2)}%"></span>` : ''}
+                ${fxPct > 0 ? `<span class="seg-fx" style="width:${fxPct.toFixed(2)}%"></span>` : ''}
+            </div>
+            <div class="bank-summary-meta">
+                <div class="summary-metric">
+                    <span class="name"><span class="swatch" style="background:var(--s1)"></span>台幣存款</span>
+                    <span class="val">${money(grandTwd)}<span class="pct">${twdPct.toFixed(1)}%</span></span>
+                </div>
+                <div class="summary-metric">
+                    <span class="name"><span class="swatch" style="background:var(--s2)"></span>外幣存款</span>
+                    <span class="val">${money(grandFx)}<span class="pct">${fxPct.toFixed(1)}%</span></span>
+                </div>
+            </div>
+        </div>`;
+
+    const cardsHtml = sortedBanks.map(({ bank, rows, twdTotal, fxTotal, total }) => {
+        const syncTime = rows.find((row) => row['同步時間'])?.['同步時間'] || '';
+        const share = grandTotal > 0 ? (total / grandTotal * 100) : 0;
+        const twdBar = grandTotal > 0 ? Math.max(0, twdTotal / grandTotal * 100) : 0;
+        const fxBar = grandTotal > 0 ? Math.max(0, fxTotal / grandTotal * 100) : 0;
+        const hasBoth = twdTotal > 0 && fxTotal > 0;
+        let seenTwd = false;
+        let markedFxStart = false;
+        const rowsHtml = rows.map((row) => {
+            const twd = isTwdAccount(row);
+            const ccy = row['幣別'] || 'TWD';
+            const bal = Number(row['餘額']) || 0;
+            const twdVal = twdAmount(row);
+            const isZero = Math.round(twdVal) === 0 && Math.abs(bal) < 0.005;
+            if (twd) seenTwd = true;
+            const isFxStart = !twd && seenTwd && !markedFxStart;
+            if (isFxStart) markedFxStart = true;
+            const rowClass = [isFxStart ? 'fx-start' : '', isZero ? 'is-zero' : ''].filter(Boolean).join(' ');
+            const acctLabel = row['帳戶名稱'] || row['類型'] || '存款帳戶';
+            const acctNo = row['帳號'] ? `<div class="acct-no">${esc(row['帳號'])}</div>` : '';
+            const balMain = masked ? MASK : fmt(bal, twd || ccy === 'JPY' ? 0 : 2);
+            const balSub = !twd ? `<div class="bal-sub">≈ NT$ ${money(twdVal)}</div>` : '';
+            return `<tr${rowClass ? ` class="${rowClass}"` : ''}>
+                <td><div class="acct-name">${esc(acctLabel)}</div>${acctNo}</td>
+                <td><span class="ccy-badge ${twd ? 'ccy-twd' : 'ccy-fx'}">${esc(ccy)}</span></td>
+                <td class="num"><div class="bal-main">${balMain}</div>${balSub}</td>
+            </tr>`;
+        }).join('');
+        return `
+        <div class="card bank-card">
+            <div class="bank-card-head">
+                <div class="bank-id">
+                    <div class="bank-title-row">
+                        <h2 class="bank-title">${esc(bank)}</h2>
+                        ${share >= 0.1 ? `<span class="share-pill">${share.toFixed(1)}%</span>` : ''}
+                    </div>
+                    ${syncTime ? `<div class="bank-sync">同步 ${esc(String(syncTime).slice(0, 16).replace('T', ' '))}</div>` : ''}
+                </div>
+                <div class="bank-total-wrap">
+                    <div class="bank-total"><span class="unit">NT$</span>${money(total)}</div>
+                    ${hasBoth ? `<div class="bank-split-note">台幣 ${money(twdTotal)} · 外幣 ${money(fxTotal)}</div>` : ''}
+                </div>
+            </div>
+            <div class="bank-share-track" aria-hidden="true">
+                ${twdBar > 0 ? `<span style="width:${Math.max(twdBar, 1.5).toFixed(2)}%;background:var(--s1)"></span>` : ''}
+                ${fxBar > 0 ? `<span style="width:${Math.max(fxBar, 1.5).toFixed(2)}%;background:var(--s2)"></span>` : ''}
+            </div>
+            <div class="table-wrap"><table class="bank-table">
+                <thead><tr><th>帳戶</th><th>幣別</th><th class="num">餘額</th></tr></thead>
+                <tbody>${rowsHtml}</tbody>
             </table></div>
-        </div>`).join('');
+        </div>`;
+    }).join('');
+
+    $('banksList').innerHTML = `${summaryHtml}<div class="banks-grid">${cardsHtml}</div>`;
 };
 
 const renderCards = () => {
     const rows = data['信用卡'];
     if (!rows.length) { $('cardsList').innerHTML = '<p class="muted">沒有信用卡資料。</p>'; return; }
-    $('cardsList').innerHTML = `<div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>銀行</th><th>卡片</th><th class="num">已使用</th><th class="num hide-sm">未出帳</th><th class="num hide-sm">已出帳</th><th class="num hide-sm">額度</th></tr></thead>
-        <tbody>${rows.map((row) => `<tr>
-            <td>${esc(row['銀行'])}</td><td>${esc(row['卡片名稱'])} <span class="muted">${esc(row['卡號'])}</span></td>
-            <td class="num">${money(row['已使用'])}</td><td class="num hide-sm">${money(row['未出帳'])}</td>
-            <td class="num hide-sm">${money(row['已出帳'])}</td><td class="num hide-sm">${money(row['額度'])}</td></tr>`).join('')}</tbody>
-        <tfoot><tr><td colspan="2">合計</td><td class="num">${money(sum(rows, '已使用'))}</td>
-            <td class="num hide-sm">${money(sum(rows, '未出帳'))}</td><td class="num hide-sm">${money(sum(rows, '已出帳'))}</td><td class="hide-sm"></td></tr></tfoot>
-    </table></div></div>`;
+    const usedTotal = sum(rows, '已使用');
+    const limitTotal = sum(rows, '額度');
+    const totalPct = limitTotal > 0 ? Math.min(usedTotal / limitTotal * 100, 100) : 0;
+    const usageClass = (pct) => (pct >= 80 ? 'high' : pct >= 50 ? 'warn' : '');
+    $('cardsList').innerHTML = `
+        <div class="card bank-summary">
+            <div class="bank-summary-top">
+                <div class="label">信用卡已消費合計</div>
+                <span class="chip">${rows.length} 張卡${limitTotal > 0 ? ` · 額度使用 ${totalPct.toFixed(1)}%` : ''}</span>
+            </div>
+            <div class="sub-hero"><span class="unit">NT$</span>${money(usedTotal)}</div>
+            ${limitTotal > 0 ? `<div class="progress"><span style="width:${totalPct.toFixed(1)}%;background:${totalPct >= 80 ? 'var(--down)' : totalPct >= 50 ? 'var(--s2)' : 'var(--accent)'}"></span></div>
+                <div class="muted">總信用額度 NT$ ${money(limitTotal)}</div>` : ''}
+        </div>
+        <div class="card"><div class="table-wrap"><table>
+            <thead><tr><th>銀行</th><th>卡片</th><th class="num">已使用</th><th class="num hide-sm">未出帳</th><th class="num hide-sm">已出帳</th><th class="num hide-sm">額度</th></tr></thead>
+            <tbody>${rows.map((row) => {
+                const limit = Number(row['額度']) || 0;
+                const used = Number(row['已使用']) || 0;
+                const pct = limit > 0 ? Math.min(used / limit * 100, 100) : 0;
+                return `<tr>
+                    <td>${esc(row['銀行'])}</td>
+                    <td><div>${esc(row['卡片名稱'])} <span class="muted">${esc(row['卡號'])}</span></div>
+                        ${limit > 0 ? `<div class="usage-track"><span class="${usageClass(pct)}" style="width:${pct.toFixed(1)}%"></span></div>` : ''}</td>
+                    <td class="num">${money(used)}</td><td class="num hide-sm">${money(row['未出帳'])}</td>
+                    <td class="num hide-sm">${money(row['已出帳'])}</td><td class="num hide-sm">${money(limit)}</td></tr>`;
+            }).join('')}</tbody>
+            <tfoot><tr><td colspan="2">合計</td><td class="num">${money(usedTotal)}</td>
+                <td class="num hide-sm">${money(sum(rows, '未出帳'))}</td><td class="num hide-sm">${money(sum(rows, '已出帳'))}</td><td class="num hide-sm">${money(limitTotal)}</td></tr></tfoot>
+        </table></div></div>`;
 };
 
 const renderInvest = () => {
