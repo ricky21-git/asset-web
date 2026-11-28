@@ -1,9 +1,12 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-type="software" data-radius="sharp">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="page-type" content="software">
+    <meta name="site-kind" content="software">
+    <meta name="description" content="個人銀行帳戶、台美股投資、信用卡與貸款的即時資產總覽儀表板。">
     <title>資產總覽</title>
     <link rel="manifest" href="manifest.webmanifest?v=3">
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=3">
@@ -12,87 +15,128 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="theme-color" content="#0b0f17">
+    <meta name="theme-color" content="#081110">
     <!-- 展示字體 Clash Display（Fontshare）＋ 內文 Inter；中文沿用系統黑體 -->
     <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=clash-display@400,500,600&display=swap">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=clash-display@500,600&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="style.css?v=2">
     <script src="config.js"></script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
+    <a class="skip-link" href="#main-content">跳至主要內容</a>
+
     <header class="topbar">
-        <h1>資產總覽</h1>
-        <div class="topbar-actions">
-            <button id="maskBtn" class="ghost" type="button" hidden>顯示金額</button>
-            <button id="reloadBtn" class="ghost" type="button" hidden>重新讀取</button>
-            <button id="signOutBtn" class="ghost" type="button" hidden>登出</button>
+        <div class="wrap topbar-inner">
+            <div class="brand">
+                <img class="brand-icon" src="icons/icon-192.png?v=3" alt="" width="28" height="28">
+                <div class="brand-text">
+                    <h1>資產總覽</h1>
+                    <span class="brand-sub">PERSONAL LEDGER</span>
+                </div>
+            </div>
+            <div class="topbar-actions">
+                <button id="maskBtn" class="btn-ghost" type="button" hidden>隱藏金額</button>
+                <button id="reloadBtn" class="btn-ghost" type="button" hidden>重新讀取</button>
+                <button id="signOutBtn" class="btn-ghost" type="button" hidden>登出</button>
+            </div>
         </div>
     </header>
 
-    <main>
-        <section id="signIn" class="center-card">
-            <p>請用存放試算表的 Google 帳號登入，資料只會在你的瀏覽器裡讀取與顯示。</p>
-            <button id="signInBtn" class="primary" type="button">使用 Google 登入</button>
-            <p id="signInError" class="error" hidden></p>
+    <main id="main-content" class="wrap">
+        <section id="signIn" class="signin-shell" aria-labelledby="signin-title">
+            <div class="signin-card">
+                <img class="signin-icon" src="icons/icon-192.png?v=3" alt="資產總覽圖示" width="64" height="64">
+                <h2 id="signin-title" class="signin-title">個人資產總覽</h2>
+                <p class="signin-desc">登入存放試算表的 Google 帳號即可檢視最新淨資產、銀行存款、台美股持股與貸款進度。資料僅於瀏覽器本機讀取，不經第三方伺服器。</p>
+                <button id="signInBtn" class="btn-primary" type="button">
+                    <span>使用 Google 帳號登入</span>
+                    <svg class="btn-arrow" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M3.5 8H12.5M12.5 8L8.5 4M12.5 8L8.5 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </button>
+                <p id="signInError" class="error signin-error" hidden></p>
+                <div class="signin-scope" aria-label="涵蓋資料項目">
+                    <span>銀行存款</span>
+                    <span>台美股持股</span>
+                    <span>信用卡額度</span>
+                    <span>貸款與還款提醒</span>
+                </div>
+            </div>
         </section>
 
         <section id="app" hidden>
-            <nav class="tabs" role="tablist">
-                <button role="tab" data-tab="overview" aria-selected="true">總覽</button>
-                <button role="tab" data-tab="trend">每日</button>
-                <button role="tab" data-tab="banks">銀行</button>
-                <button role="tab" data-tab="cards">信用卡</button>
-                <button role="tab" data-tab="invest">投資</button>
-                <button role="tab" data-tab="loans">貸款</button>
-                <button role="tab" data-tab="sync">同步</button>
-            </nav>
-            <p id="status" class="muted"></p>
+            <div class="subbar">
+                <nav class="tabs" role="tablist" aria-label="資產分類分頁">
+                    <button role="tab" data-tab="overview" aria-selected="true">總覽</button>
+                    <button role="tab" data-tab="trend">每日明細</button>
+                    <button role="tab" data-tab="banks">銀行帳戶</button>
+                    <button role="tab" data-tab="cards">信用卡</button>
+                    <button role="tab" data-tab="invest">投資持股</button>
+                    <button role="tab" data-tab="loans">貸款</button>
+                    <button role="tab" data-tab="sync">同步狀態</button>
+                </nav>
+                <div id="status" class="status-line" role="status" aria-live="polite"></div>
+            </div>
 
+            <!-- ── 總覽 ── -->
             <div data-panel="overview">
-                <!-- 裸版主數字：不放卡片，直接與背景融合 -->
-                <div class="hero reveal">
-                    <div class="label">總資產 Net Worth</div>
-                    <div id="heroTotal" class="hero-number money"></div>
-                    <div id="heroDelta" class="delta"></div>
-                </div>
                 <div id="repayAlerts"></div>
 
-                <!-- 不對稱主格線：趨勢 65% ／ 配置 35% -->
+                <section class="hero-band" aria-label="總資產摘要">
+                    <div class="hero-main">
+                        <div class="eyebrow">總資產 Net Worth</div>
+                        <div id="heroTotal" class="hero-number"></div>
+                        <div id="heroDelta" class="delta"></div>
+                    </div>
+                    <div id="heroKpis" class="hero-kpis"></div>
+                </section>
+
                 <div class="bento">
-                    <section class="card reveal">
-                        <div class="card-head">
-                            <h2>總資產走勢</h2>
-                            <div class="seg" id="rangeSeg">
-                                <button data-days="30" aria-pressed="true">30 天</button>
-                                <button data-days="90">90 天</button>
-                                <button data-days="365">1 年</button>
-                                <button data-days="0">全部</button>
+                    <section class="panel panel-chart">
+                        <div class="panel-head">
+                            <div>
+                                <h2 class="panel-title">總資產走勢</h2>
+                                <div id="trendSummary" class="panel-meta"></div>
+                            </div>
+                            <div class="seg" id="rangeSeg" role="group" aria-label="走勢時間區間">
+                                <button type="button" data-days="30" aria-pressed="true">30 天</button>
+                                <button type="button" data-days="90" aria-pressed="false">90 天</button>
+                                <button type="button" data-days="365" aria-pressed="false">1 年</button>
+                                <button type="button" data-days="0" aria-pressed="false">全部</button>
                             </div>
                         </div>
                         <div id="trendChart" class="chart"></div>
                     </section>
-                    <section class="card reveal">
-                        <h2>資產配置</h2>
+
+                    <section class="panel panel-alloc">
+                        <div class="panel-head">
+                            <h2 class="panel-title">資產配置</h2>
+                        </div>
                         <div id="composition" class="alloc"></div>
                     </section>
                 </div>
 
-                <!-- 裸版數據列：只用細線分隔 -->
-                <div id="statStrip" class="strip reveal"></div>
+                <div id="statStrip" class="kpi-strip"></div>
                 <div id="loanOverview"></div>
             </div>
 
+            <!-- ── 每日明細 ── -->
             <div data-panel="trend" hidden>
-                <div class="card">
-                    <h2>每日明細</h2>
+                <div id="trendKpis"></div>
+                <div class="panel">
+                    <div class="panel-head">
+                        <h2 class="panel-title">每日資產明細</h2>
+                        <span id="trendTableMeta" class="panel-meta"></span>
+                    </div>
                     <div id="trendTable" class="table-wrap"></div>
                 </div>
             </div>
 
+            <!-- ── 其他分頁 ── -->
             <div data-panel="banks" hidden><div id="banksList"></div></div>
             <div data-panel="cards" hidden><div id="cardsList"></div></div>
             <div data-panel="invest" hidden><div id="investList"></div></div>
@@ -102,6 +146,6 @@
     </main>
 
     <div id="tooltip" class="tooltip" role="status" aria-live="polite"></div>
-    <script src="app.js"></script>
+    <script src="app.js?v=2"></script>
 </body>
 </html>
