@@ -1,10 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#2a78d6"/>
-  <g fill="#ffffff">
-    <rect x="132" y="282" width="48" height="98" rx="10"/>
-    <rect x="204" y="236" width="48" height="144" rx="10"/>
-    <rect x="276" y="198" width="48" height="182" rx="10"/>
-    <rect x="348" y="146" width="48" height="234" rx="10" opacity="0.92"/>
-  </g>
-  <path d="M132 232 L228 176 L300 150 L396 96" fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#071916"/>
+      <stop offset="55%" stop-color="#0F352E"/>
+      <stop offset="100%" stop-color="#184C40"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#3CC896" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#3CC896" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="jade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6CE0B6"/>
+      <stop offset="100%" stop-color="#2BA87C"/>
+    </linearGradient>
+    <linearGradient id="frost" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F4FAF8"/>
+      <stop offset="100%" stop-color="#A6D9C7"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="210" fill="url(#glow)"/>
+  <!-- 外環三段（霜白／翡翠綠＋微金邊／薄荷霧綠） -->
+  <path d="M 138 248 A 118 118 0 0 1 248 138" fill="none" stroke="url(#frost)" stroke-width="34" stroke-linecap="butt"/>
+  <path d="M 264 138 A 118 118 0 0 1 374 248" fill="none" stroke="url(#jade)" stroke-width="34" stroke-linecap="butt"/>
+  <path d="M 374 264 A 118 118 0 1 1 138 264" fill="none" stroke="#A6D9C7" stroke-width="34" stroke-linecap="butt"/>
+  <!-- 內部三道上升柱條 -->
+  <polygon points="196,356 196,282 226,258 226,356" fill="url(#frost)"/>
+  <polygon points="241,366 241,246 271,222 271,366" fill="url(#frost)"/>
+  <polygon points="286,356 286,210 316,186 316,356" fill="url(#frost)"/>
+  <polygon points="286,232 286,210 316,186 316,208" fill="url(#jade)"/>
 </svg>
